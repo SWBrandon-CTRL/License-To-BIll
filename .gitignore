@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dist-electron/
+release/
+Backup/
+Invoices/
+.scratch/
+Prompt.docx
+LicenseToBill_*Backup*.json
+*.sqlite
+*.db
+.DS_Store
+Thumbs.db

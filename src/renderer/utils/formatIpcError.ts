@@ -1,0 +1,9 @@
+export function formatIpcError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) {
+    return fallback;
+  }
+  const stripped = err.message
+    .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '')
+    .trim();
+  return stripped || fallback;
+}
