@@ -1,8 +1,10 @@
 import {
   buildSignatoriesSnapshot,
   computeInvoiceTotals,
+  formatLocalIsoDate,
   resolveDraftInvoiceNumber,
   resolveDraftTaxSnapshot,
+  resolveEffectivePdfIssueDate,
 } from '../../shared/billing';
 import type {
   Invoice,
@@ -15,18 +17,25 @@ import { generateInvoicePdfBytes } from './generateInvoicePdf';
 export async function renderSavedInvoicePreviewPdf(
   db: LicenseToBillDatabase,
   invoiceId: number,
+  now?: Date,
 ): Promise<Uint8Array> {
   const invoice = db.getInvoice(invoiceId);
   if (!invoice) {
     throw new Error('Invoice not found.');
   }
   const practitioner = db.getPractitioner();
-  return generateInvoicePdfBytes(invoice, practitioner);
+  const effectiveIssueDate = resolveEffectivePdfIssueDate(invoice, now);
+  const invoiceForPdf =
+    effectiveIssueDate === invoice.issueDate
+      ? invoice
+      : { ...invoice, issueDate: effectiveIssueDate };
+  return generateInvoicePdfBytes(invoiceForPdf, practitioner);
 }
 
 export async function renderDraftPreviewPdf(
   db: LicenseToBillDatabase,
   input: InvoiceDraftPreviewInput,
+  now?: Date,
 ): Promise<Uint8Array> {
   if (input.billingMonth < 1 || input.billingMonth > 12) {
     throw new Error('Billing month must be between 1 and 12.');
@@ -90,7 +99,7 @@ export async function renderDraftPreviewPdf(
     agencyEmailSnapshot: agency.email,
     billingYear: input.billingYear,
     billingMonth: input.billingMonth,
-    issueDate: input.issueDate,
+    issueDate: formatLocalIsoDate(now),
     paymentTerms: input.paymentTerms.trim(),
     notes: input.notes.trim(),
     status: 'Draft',

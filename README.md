@@ -16,9 +16,9 @@ Private-practice invoicing and monthly earnings dashboard for anonymized counsel
 
 ## Installing on Windows
 
-1. Download `License-to-Bill-Setup-2.3.0.exe` from **GitHub Releases** (or build it locally into `release/`—see [Building from Source](#building-from-source)) and run it to install **License to Bill** with desktop and Start Menu shortcuts.
-2. **Upgrading from v2.0.0, v2.1.0, or v2.2.0**: Run the v2.3.0 installer directly; your existing local SQLite database in `userData/license-to-bill` is upgraded seamlessly in place—preserving all historical **Agencies**, **Invoices**, locked **Practitioner** snapshots, and legacy prefixed invoice numbers while new **Invoices** adopt prefix-free `YYYY-MM-NNN` numbering.
-3. **Upgrading from v1.2.0**: Versions 2.x use the Windows application ID `app.licensetobill`. Uninstall v1.2.0 before (or after) installing v2.3.0; your existing local SQLite database in `userData/license-to-bill` is detected, migrated, and preserved automatically.
+1. Download `License-to-Bill-Setup-2.3.1.exe` from **GitHub Releases** (or build it locally into `release/`—see [Building from Source](#building-from-source)) and run it to install **License to Bill** with desktop and Start Menu shortcuts.
+2. **Upgrading from v2.0.0–v2.3.0**: Run the v2.3.1 installer directly; your existing local SQLite database in `userData/license-to-bill` is upgraded seamlessly in place—preserving all historical **Agencies**, **Invoices**, locked **Practitioner** snapshots, and legacy prefixed invoice numbers while new **Invoices** adopt prefix-free `YYYY-MM-NNN` numbering.
+3. **Upgrading from v1.2.0**: Versions 2.x use the Windows application ID `app.licensetobill`. Uninstall v1.2.0 before (or after) installing v2.3.1; your existing local SQLite database in `userData/license-to-bill` is detected, migrated, and preserved automatically.
 
 > [!NOTE]
 > The Windows installer is unsigned (`signAndEditExecutable: false` in `package.json`), so Windows SmartScreen may show an "Unknown publisher" warning unless the installer is code-signed.
@@ -26,7 +26,7 @@ Private-practice invoicing and monthly earnings dashboard for anonymized counsel
 ## Installing on a Chromebook
 
 1. Enable **Linux development environment** in ChromeOS Settings (*Settings → About ChromeOS → Developers → Linux development environment*).
-2. Download the `.deb` installer for your Chromebook's CPU from **GitHub Releases** (or build it locally into `release/`—see [Building from Source](#building-from-source)): Intel/AMD Chromebooks use `license-to-bill_2.3.0_amd64.deb`; ARM/MediaTek/Snapdragon Chromebooks use `license-to-bill_2.3.0_arm64.deb`.
+2. Download the `.deb` installer for your Chromebook's CPU from **GitHub Releases** (or build it locally into `release/`—see [Building from Source](#building-from-source)): Intel/AMD Chromebooks use `license-to-bill_2.3.1_amd64.deb`; ARM/MediaTek/Snapdragon Chromebooks use `license-to-bill_2.3.1_arm64.deb`.
 3. Double-click the `.deb` file in the Chromebook **Files** app and select **Install with Linux**.
 4. Launch **License to Bill** from your Chromebook app launcher (*Linux apps*). To transfer billing data between Windows and your Chromebook, use **Settings → Export JSON Backup / Restore from Backup**.
 

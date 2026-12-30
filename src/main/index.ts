@@ -17,7 +17,7 @@ import {
   buildAnnualSummaryPdfFileName,
   serializeAnnualCsv,
 } from '../shared/annualReport';
-import { buildPdfFileName, formatBillingPeriod } from '../shared/billing';
+import { formatBillingPeriod } from '../shared/billing';
 import {
   buildMonthlyReportData,
   buildMonthlySummaryPdfFileName,
@@ -42,7 +42,7 @@ import {
 } from './backup/autoBackupManager';
 import { LicenseToBillDatabase } from './db/database';
 import { generateAnnualSummaryPdfBytes } from './pdf/generateAnnualSummaryPdf';
-import { generateInvoicePdfBytes } from './pdf/generateInvoicePdf';
+import { exportInvoicePdf } from './pdf/exportInvoicePdf';
 import { generateMonthlySummaryPdfBytes } from './pdf/generateMonthlySummaryPdf';
 import {
   renderDraftPreviewPdf,
@@ -396,13 +396,7 @@ function registerIpcHandlers(): void {
 
   handleMainFrameIpc('pdf:export', async (_event, invoiceId: number, saveAs: boolean = false) => {
     const db = getDb();
-    const invoice = db.getInvoice(invoiceId);
-    if (!invoice) {
-      throw new Error('Invoice not found.');
-    }
     const practitioner = db.getPractitioner();
-    const pdfBytes = await generateInvoicePdfBytes(invoice, practitioner);
-    const fileName = buildPdfFileName(invoice.invoiceNumber, invoice.agencyNameSnapshot);
     const exportDir = resolveEffectiveExportFolder(
       practitioner.pdfExportFolder,
       getDefaultExportFolder(),
@@ -412,29 +406,34 @@ function registerIpcHandlers(): void {
       fs.mkdirSync(exportDir, { recursive: true });
     }
 
-    let targetPath: string;
-    if (saveAs) {
-      const result = await dialog.showSaveDialog(mainWindow ?? undefined!, {
-        title: 'Export Invoice PDF',
-        defaultPath: path.join(exportDir, fileName),
-        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
-      });
-      if (result.canceled || !result.filePath) {
-        return null;
-      }
-      targetPath = result.filePath;
-    } else {
-      targetPath = path.join(exportDir, fileName);
-    }
-
-    fs.writeFileSync(targetPath, Buffer.from(pdfBytes), { mode: 0o600 });
-    rememberExportedPath(targetPath);
-    db.recordExportedPdfPath(invoiceId, targetPath);
-
-    return {
-      filePath: targetPath,
-      fileName: path.basename(targetPath),
-    };
+    return exportInvoicePdf({
+      db,
+      invoiceId,
+      exportDir,
+      resolveTargetPath: async (defaultPath) => {
+        if (!saveAs) {
+          return defaultPath;
+        }
+        const result = await dialog.showSaveDialog(mainWindow ?? undefined!, {
+          title: 'Export Invoice PDF',
+          defaultPath,
+          filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+        });
+        if (result.canceled || !result.filePath) {
+          return null;
+        }
+        return result.filePath;
+      },
+      writePdfFile: (targetPath, pdfBytes) => {
+        fs.writeFileSync(targetPath, Buffer.from(pdfBytes), { mode: 0o600 });
+      },
+      onFileWritten: (targetPath) => {
+        rememberExportedPath(targetPath);
+      },
+      onIssueDateUpdated: () => {
+        autoBackupService.runIfConfigured(db);
+      },
+    });
   });
 
   handleMainFrameIpc('pdf:previewSaved', async (_event, invoiceId: number) =>

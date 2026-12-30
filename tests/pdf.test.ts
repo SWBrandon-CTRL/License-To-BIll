@@ -1,9 +1,12 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { AutoBackupService } from '../src/main/backup/autoBackupManager';
 import { LicenseToBillDatabase } from '../src/main/db/database';
+import { exportInvoicePdf } from '../src/main/pdf/exportInvoicePdf';
 import { generateInvoicePdfBytes } from '../src/main/pdf/generateInvoicePdf';
 import {
   renderDraftPreviewPdf,
@@ -716,35 +719,40 @@ describe('invoice PDF preview helpers', () => {
       const agency = seedTestAgency(db);
       expect(db.listInvoices()).toHaveLength(0);
 
-      const bytes = await renderDraftPreviewPdf(db, {
-        agencyId: agency.id,
-        billingYear: 2026,
-        billingMonth: 12,
-        issueDate: '2026-12-20',
-        paymentTerms: 'Net 15',
-        notes: 'Unsaved preview payment instructions',
-        includePractitionerSignature: false,
-        lineItems: [
-          {
-            rateTierId: agency.rateTiers[0].id,
-            rateTierName: '$160/hr Standard Rate',
-            serviceNote: 'Live unsaved service note',
-            billingType: 'hourly',
-            quantity: 10,
-            grossRateCents: 16000,
-            payoutSplitPercent: 50,
-          },
-          {
-            rateTierId: agency.rateTiers[1].id,
-            rateTierName: '$120/hr Reduced Rate',
-            serviceNote: 'Should be omitted at zero qty',
-            billingType: 'hourly',
-            quantity: 0,
-            grossRateCents: 12000,
-            payoutSplitPercent: 50,
-          },
-        ],
-      });
+      const previewNow = new Date(2026, 11, 29, 22, 15, 0);
+      const bytes = await renderDraftPreviewPdf(
+        db,
+        {
+          agencyId: agency.id,
+          billingYear: 2026,
+          billingMonth: 12,
+          issueDate: '2026-12-20',
+          paymentTerms: 'Net 15',
+          notes: 'Unsaved preview payment instructions',
+          includePractitionerSignature: false,
+          lineItems: [
+            {
+              rateTierId: agency.rateTiers[0].id,
+              rateTierName: '$160/hr Standard Rate',
+              serviceNote: 'Live unsaved service note',
+              billingType: 'hourly',
+              quantity: 10,
+              grossRateCents: 16000,
+              payoutSplitPercent: 50,
+            },
+            {
+              rateTierId: agency.rateTiers[1].id,
+              rateTierName: '$120/hr Reduced Rate',
+              serviceNote: 'Should be omitted at zero qty',
+              billingType: 'hourly',
+              quantity: 0,
+              grossRateCents: 12000,
+              payoutSplitPercent: 50,
+            },
+          ],
+        },
+        previewNow,
+      );
 
       const doc = await PDFDocument.load(bytes);
       const text = extractPdfContentText(doc);
@@ -753,7 +761,8 @@ describe('invoice PDF preview helpers', () => {
       expect(text).toContain('MSW, RSW');
       expect(text).toContain('2026-12-001 (Preview)');
       expect(text).toContain('December 2026');
-      expect(text).toContain('2026-12-20');
+      expect(text).toContain('2026-12-29');
+      expect(text).not.toContain('2026-12-20');
       expect(text).toContain('Net 15');
       expect(text).toContain('Unsaved preview payment instructions');
       expect(text).toContain('Live unsaved service note');
@@ -1132,5 +1141,288 @@ describe('invoice PDF preview helpers', () => {
     expect(csp).toContain("object-src 'self' blob:");
     expect(csp).not.toContain('unsafe-eval');
     expect(csp).not.toContain('https:');
+  });
+});
+
+describe('exportInvoicePdf & automatic Issue Date on Draft export', () => {
+  it('stamps local export date onto ISSUE DATE and Practitioner signature Date, syncs SQLite, and triggers AutoBackup for Draft exports', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ltb-export-date-'));
+    const backupDir = path.join(tmpDir, 'backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const db = await LicenseToBillDatabase.open(':memory:');
+    try {
+      db.updatePractitioner({
+        ...db.getPractitioner(),
+        fullName: 'Jordan Taylor',
+        credentials: 'MSW, RSW',
+        signatureDataUrl: SAMPLE_PNG_DATA_URL,
+        signatureMethod: 'draw',
+        autoBackupFolder: backupDir,
+      });
+      const agency = seedTestAgency(db);
+      const draft = db.saveInvoice({
+        agencyId: agency.id,
+        billingYear: 2026,
+        billingMonth: 12,
+        issueDate: '2026-12-20',
+        paymentTerms: 'Net 15',
+        notes: '',
+        includePractitionerSignature: true,
+        lineItems: [
+          {
+            rateTierId: agency.rateTiers[0].id,
+            rateTierName: agency.rateTiers[0].name,
+            serviceNote: '',
+            billingType: 'hourly',
+            quantity: 5,
+            grossRateCents: 16000,
+            payoutSplitPercent: 50,
+          },
+        ],
+      });
+
+      // Previewing an older Draft renders today's local date (header + signature) without mutating SQLite
+      const exportDay = new Date(2026, 11, 29, 22, 30, 0); // late evening local: 2026-12-29
+      const previewBytes = await renderSavedInvoicePreviewPdf(db, draft.id, exportDay);
+      const previewText = extractPdfContentText(await PDFDocument.load(previewBytes));
+      expect(previewText.split('\n').filter((line) => line === '2026-12-29')).toHaveLength(2);
+      expect(previewText).not.toContain('2026-12-20');
+      expect(db.getInvoice(draft.id)?.issueDate).toBe('2026-12-20');
+
+      // Exporting the Draft writes PDF with 2026-12-29 in both ISSUE DATE and Practitioner signature Date,
+      // updates SQLite, leaves Agency Signatory date fields blank, and runs automatic Backup Snapshot
+      const autoBackup = new AutoBackupService();
+      const onIssueDateUpdated = vi.fn(() => {
+        autoBackup.runIfConfigured(db, exportDay);
+      });
+
+      const exported = await exportInvoicePdf({
+        db,
+        invoiceId: draft.id,
+        exportDir: tmpDir,
+        resolveTargetPath: (defaultPath) => defaultPath,
+        writePdfFile: (targetPath, pdfBytes) => {
+          fs.writeFileSync(targetPath, Buffer.from(pdfBytes));
+        },
+        onIssueDateUpdated,
+        now: exportDay,
+      });
+
+      expect(exported).not.toBeNull();
+      expect(onIssueDateUpdated).toHaveBeenCalledTimes(1);
+      expect(autoBackup.getStatus().lastSnapshotPath).toContain(backupDir);
+
+      const exportedDoc = await PDFDocument.load(fs.readFileSync(exported!.filePath));
+      const exportedText = extractPdfContentText(exportedDoc);
+      expect(exportedText.split('\n').filter((line) => line === '2026-12-29')).toHaveLength(2);
+      expect(exportedText).not.toContain('2026-12-20');
+      // Agency signatory date fields remain blank fillable fields
+      expect(exportedDoc.getForm().getTextField('agency_signatory_1_date').getText()).toBeUndefined();
+      expect(exportedDoc.getForm().getTextField('agency_signatory_2_date').getText()).toBeUndefined();
+
+      const updatedDraft = db.getInvoice(draft.id)!;
+      expect(updatedDraft.issueDate).toBe('2026-12-29');
+      expect(updatedDraft.lastExportedPath).toBe(exported!.filePath);
+
+      // Re-exporting the same Draft on the same day does NOT trigger another Issue Date backup
+      onIssueDateUpdated.mockClear();
+      await exportInvoicePdf({
+        db,
+        invoiceId: draft.id,
+        exportDir: tmpDir,
+        resolveTargetPath: (defaultPath) => defaultPath,
+        writePdfFile: (targetPath, pdfBytes) => {
+          fs.writeFileSync(targetPath, Buffer.from(pdfBytes));
+        },
+        onIssueDateUpdated,
+        now: exportDay,
+      });
+      expect(onIssueDateUpdated).not.toHaveBeenCalled();
+
+      // Editing & saving the Draft preserves its stored issueDate rather than accepting manual overrides
+      const resaved = db.saveInvoice({
+        id: draft.id,
+        agencyId: agency.id,
+        billingYear: 2026,
+        billingMonth: 12,
+        issueDate: '1999-01-01',
+        paymentTerms: 'Net 30',
+        notes: 'Updated note',
+        includePractitionerSignature: true,
+        lineItems: updatedDraft.lineItems,
+      });
+      expect(resaved.issueDate).toBe('2026-12-29');
+    } finally {
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps Practitioner signature Date blank in wet-sign mode, ignores canceled Save As, and freezes locked Sent/Paid Invoices until reopened', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ltb-export-locked-'));
+    const db = await LicenseToBillDatabase.open(':memory:');
+    try {
+      db.updatePractitioner({
+        ...db.getPractitioner(),
+        fullName: 'Jordan Taylor',
+        signatureDataUrl: SAMPLE_PNG_DATA_URL,
+        signatureMethod: 'draw',
+      });
+      const agency = seedTestAgency(db);
+
+      // 1. Wet-sign Draft: header ISSUE DATE updates to export day, practitioner_date stays blank fillable field
+      const wetSignDraft = db.saveInvoice({
+        agencyId: agency.id,
+        billingYear: 2026,
+        billingMonth: 11,
+        issueDate: '2026-11-25',
+        paymentTerms: '',
+        notes: '',
+        includePractitionerSignature: false,
+        lineItems: [
+          {
+            rateTierId: agency.rateTiers[0].id,
+            rateTierName: agency.rateTiers[0].name,
+            serviceNote: '',
+            billingType: 'hourly',
+            quantity: 4,
+            grossRateCents: 16000,
+            payoutSplitPercent: 50,
+          },
+        ],
+      });
+
+      const wetExportDay = new Date(2026, 11, 1, 10, 0, 0); // 2026-12-01
+      const wetResult = await exportInvoicePdf({
+        db,
+        invoiceId: wetSignDraft.id,
+        exportDir: tmpDir,
+        resolveTargetPath: (defaultPath) => defaultPath,
+        writePdfFile: (targetPath, pdfBytes) => {
+          fs.writeFileSync(targetPath, Buffer.from(pdfBytes));
+        },
+        now: wetExportDay,
+      });
+      const wetDoc = await PDFDocument.load(fs.readFileSync(wetResult!.filePath));
+      const wetText = extractPdfContentText(wetDoc);
+      // Appears only once (header ISSUE DATE), NOT stamped on signature line
+      expect(wetText.split('\n').filter((line) => line === '2026-12-01')).toHaveLength(1);
+      expect(wetDoc.getForm().getTextField('practitioner_date').getText()).toBeUndefined();
+      expect(db.getInvoice(wetSignDraft.id)?.issueDate).toBe('2026-12-01');
+
+      // 2. Canceled Save As does not write, does not update SQLite issueDate, and does not run backup callback
+      const onBackup = vi.fn();
+      const writeSpy = vi.fn();
+      const canceled = await exportInvoicePdf({
+        db,
+        invoiceId: wetSignDraft.id,
+        exportDir: tmpDir,
+        resolveTargetPath: () => null,
+        writePdfFile: writeSpy,
+        onIssueDateUpdated: onBackup,
+        now: new Date(2026, 11, 28, 12, 0, 0),
+      });
+      expect(canceled).toBeNull();
+      expect(writeSpy).not.toHaveBeenCalled();
+      expect(onBackup).not.toHaveBeenCalled();
+      expect(db.getInvoice(wetSignDraft.id)?.issueDate).toBe('2026-12-01');
+
+      // 3. Locked Sent & Paid Invoices preserve frozen Issue Date on status change, preview, and re-export
+      const signedDraft = db.saveInvoice({
+        agencyId: agency.id,
+        billingYear: 2026,
+        billingMonth: 12,
+        issueDate: '2026-12-20',
+        paymentTerms: 'Net 15',
+        notes: '',
+        includePractitionerSignature: true,
+        lineItems: [
+          {
+            rateTierId: agency.rateTiers[0].id,
+            rateTierName: agency.rateTiers[0].name,
+            serviceNote: '',
+            billingType: 'hourly',
+            quantity: 6,
+            grossRateCents: 16000,
+            payoutSplitPercent: 50,
+          },
+        ],
+      });
+
+      await exportInvoicePdf({
+        db,
+        invoiceId: signedDraft.id,
+        exportDir: tmpDir,
+        resolveTargetPath: (defaultPath) => defaultPath,
+        writePdfFile: (targetPath, pdfBytes) => {
+          fs.writeFileSync(targetPath, Buffer.from(pdfBytes));
+        },
+        now: new Date(2026, 11, 31, 16, 0, 0), // 2026-12-31
+      });
+      expect(db.getInvoice(signedDraft.id)?.issueDate).toBe('2026-12-31');
+
+      // Marking Sent (or Paid) leaves Issue Date untouched
+      const sent = db.updateInvoiceStatus(signedDraft.id, 'Sent');
+      expect(sent.issueDate).toBe('2026-12-31');
+
+      // Re-exporting and previewing locked Sent Invoice months later keeps 2026-12-31 frozen
+      const aprilDate = new Date(2027, 3, 15, 9, 0, 0); // 2027-04-15
+      const sentPreviewText = extractPdfContentText(
+        await PDFDocument.load(await renderSavedInvoicePreviewPdf(db, sent.id, aprilDate)),
+      );
+      expect(sentPreviewText.split('\n').filter((line) => line === '2026-12-31')).toHaveLength(2);
+      expect(sentPreviewText).not.toContain('2027-04-15');
+
+      const lockedBackupSpy = vi.fn();
+      const lockedReexport = await exportInvoicePdf({
+        db,
+        invoiceId: sent.id,
+        exportDir: tmpDir,
+        resolveTargetPath: (defaultPath) => defaultPath,
+        writePdfFile: (targetPath, pdfBytes) => {
+          fs.writeFileSync(targetPath, Buffer.from(pdfBytes));
+        },
+        onIssueDateUpdated: lockedBackupSpy,
+        now: aprilDate,
+      });
+      const lockedReexportText = extractPdfContentText(
+        await PDFDocument.load(fs.readFileSync(lockedReexport!.filePath)),
+      );
+      expect(lockedReexportText.split('\n').filter((line) => line === '2026-12-31')).toHaveLength(2);
+      expect(lockedReexportText).not.toContain('2027-04-15');
+      expect(db.getInvoice(sent.id)?.issueDate).toBe('2026-12-31');
+      expect(lockedBackupSpy).not.toHaveBeenCalled();
+
+      // Paid stays frozen too
+      const paid = db.updateInvoiceStatus(sent.id, 'Paid');
+      expect(paid.issueDate).toBe('2026-12-31');
+      const paidRecord = db.recordInvoicePdfExport(paid.id, lockedReexport!.filePath, '2027-04-15');
+      expect(paidRecord.issueDateChanged).toBe(false);
+      expect(paidRecord.invoice.issueDate).toBe('2026-12-31');
+
+      // Reopening as Draft and exporting refreshes both PDF dates and SQLite Issue Date to 2027-04-15
+      db.updateInvoiceStatus(paid.id, 'Draft');
+      const reopenedExport = await exportInvoicePdf({
+        db,
+        invoiceId: paid.id,
+        exportDir: tmpDir,
+        resolveTargetPath: (defaultPath) => defaultPath,
+        writePdfFile: (targetPath, pdfBytes) => {
+          fs.writeFileSync(targetPath, Buffer.from(pdfBytes));
+        },
+        onIssueDateUpdated: lockedBackupSpy,
+        now: aprilDate,
+      });
+      const reopenedText = extractPdfContentText(
+        await PDFDocument.load(fs.readFileSync(reopenedExport!.filePath)),
+      );
+      expect(reopenedText.split('\n').filter((line) => line === '2027-04-15')).toHaveLength(2);
+      expect(reopenedText).not.toContain('2026-12-31');
+      expect(db.getInvoice(paid.id)?.issueDate).toBe('2027-04-15');
+      expect(lockedBackupSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

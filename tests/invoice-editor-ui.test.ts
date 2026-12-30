@@ -222,4 +222,138 @@ describe('InvoiceEditorView reopened Draft snapshot preservation (User Story 37)
     expect(locked.useSavedInvoicePdf).toBe(true);
     expect(locked.displayAgencyName).toBe('Pinecrest Counselling (Historical)');
   });
+
+  it('renders Issue Date as read-only with auto-on-export guidance for Drafts and locked state for Sent Invoices', () => {
+    const agency: Agency = {
+      id: 1,
+      name: 'Pinecrest Counselling',
+      address: '10 Pine St',
+      email: 'billing@pinecrest.example',
+      notes: '',
+      defaultPayoutSplit: 50,
+      taxEnabled: false,
+      taxLabel: 'HST',
+      taxRatePercent: 13,
+      taxNumber: '',
+      taxSetAsidePercent: null,
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      rateTiers: [
+        {
+          id: 10,
+          agencyId: 1,
+          name: 'Standard Rate',
+          billingType: 'hourly',
+          grossRateCents: 16000,
+          payoutSplitOverride: null,
+          isArchived: false,
+          sortOrder: 0,
+        },
+      ],
+      signatories: [],
+    };
+
+    const baseInvoice: Invoice = {
+      id: 42,
+      invoiceNumber: '2026-12-001',
+      agencyId: 1,
+      agencyNameSnapshot: 'Pinecrest Counselling',
+      agencyAddressSnapshot: '10 Pine St',
+      agencyEmailSnapshot: 'billing@pinecrest.example',
+      billingYear: 2026,
+      billingMonth: 12,
+      issueDate: '2026-12-20',
+      paymentTerms: 'Net 15',
+      notes: '',
+      status: 'Draft',
+      includePractitionerSignature: true,
+      taxEnabled: false,
+      taxLabel: 'HST',
+      taxRatePercent: 13,
+      taxNumber: '',
+      totalHours: 5,
+      grossBilledCents: 80000,
+      netEarningsCents: 40000,
+      taxCents: 0,
+      invoiceTotalCents: 40000,
+      signatoriesSnapshot: [],
+      practitionerSnapshotLocked: false,
+      practitionerNameSnapshot: null,
+      practitionerCredentialsSnapshot: null,
+      practitionerOcswsswSnapshot: null,
+      practitionerAddressSnapshot: null,
+      practitionerPhoneSnapshot: null,
+      practitionerEmailSnapshot: null,
+      practitionerSignatureSnapshot: null,
+      lineItems: [
+        {
+          id: 1,
+          invoiceId: 42,
+          rateTierId: 10,
+          rateTierName: 'Standard Rate',
+          serviceNote: '',
+          billingType: 'hourly',
+          quantity: 5,
+          grossRateCents: 16000,
+          payoutSplitPercent: 50,
+          netRateCents: 8000,
+          grossBilledCents: 80000,
+          netEarningsCents: 40000,
+          sortOrder: 0,
+        },
+      ],
+      lastExportedPath: null,
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    };
+
+    const draftHtml = renderToStaticMarkup(
+      React.createElement(InvoiceEditorView, {
+        invoice: baseInvoice,
+        agencies: [agency],
+        practitioner: makePractitioner(),
+        onBack: vi.fn(),
+        onSaved: vi.fn(),
+        onStatusChange: vi.fn(),
+        onExportPdf: vi.fn(),
+        onOpenPath: vi.fn(),
+        onShowItemInFolder: vi.fn(),
+        onGoToSettings: vi.fn(),
+        onGoToAgencies: vi.fn(),
+        onManageAgencyTiers: vi.fn(),
+      }),
+    );
+
+    expect(draftHtml).toContain('Auto on export');
+    expect(draftHtml).toContain('Updates automatically to the export day when you export the PDF.');
+    const draftDateInput = draftHtml.match(/<input[^>]*type="date"[^>]*>/)?.[0] ?? '';
+    expect(draftDateInput).toContain('value="2026-12-20"');
+    expect(draftDateInput).toContain('disabled=""');
+    expect(draftDateInput).toContain('readonly=""');
+
+    const sentHtml = renderToStaticMarkup(
+      React.createElement(InvoiceEditorView, {
+        invoice: { ...baseInvoice, status: 'Sent' },
+        agencies: [agency],
+        practitioner: makePractitioner(),
+        onBack: vi.fn(),
+        onSaved: vi.fn(),
+        onStatusChange: vi.fn(),
+        onExportPdf: vi.fn(),
+        onOpenPath: vi.fn(),
+        onShowItemInFolder: vi.fn(),
+        onGoToSettings: vi.fn(),
+        onGoToAgencies: vi.fn(),
+        onManageAgencyTiers: vi.fn(),
+      }),
+    );
+
+    expect(sentHtml).not.toContain('Auto on export');
+    expect(sentHtml).not.toContain('Updates automatically to the export day when you export the PDF.');
+    const sentDateInput = sentHtml.match(/<input[^>]*type="date"[^>]*>/)?.[0] ?? '';
+    expect(sentDateInput).toContain('value="2026-12-20"');
+    expect(sentDateInput).toContain('disabled=""');
+    expect(sentDateInput).toContain('readonly=""');
+  });
 });

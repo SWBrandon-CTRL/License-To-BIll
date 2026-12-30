@@ -36,6 +36,10 @@ _Avoid_: Gross rate, gross billed, gross fee
 The calendar month and year covered by an **Invoice** (for example, December 2026).
 _Avoid_: Pay period, date range
 
+**Issue Date**:
+The local calendar date printed on an **Invoice**—and stamped on the **Practitioner**'s signature `Date` line when an electronic signature is embedded—automatically updated to the export day whenever a `Draft` **Invoice** PDF is exported and frozen once marked `Sent` or `Paid`.
+_Avoid_: Invoice date, export date, signed date
+
 **Net Earnings**:
 The **Practitioner**'s pre-tax earnings calculated from **Client Rate**, quantity, and **Payout Split** (displayed as **Contractor Net Earnings** on **Invoice** summaries and exported PDFs).
 _Avoid_: Income, payout, take-home, gross billed
@@ -65,5 +69,5 @@ A downloadable single-month PDF report of finalized (`Sent` and `Paid`) **Invoic
 _Avoid_: Monthly bill sheet, monthly statement
 
 **Backup Snapshot**:
-A self-contained JSON export of the local SQLite database—capturing the **Practitioner** profile, **Agencies**, **Rate Tiers**, **Signatories**, and **Invoices**—created manually or automatically on **Invoice** saves and status changes.
+A self-contained JSON export of the local SQLite database—capturing the **Practitioner** profile, **Agencies**, **Rate Tiers**, **Signatories**, and **Invoices**—created manually or automatically on **Invoice** saves, status changes, and `Draft` PDF exports that update the **Issue Date**.
 _Avoid_: Cloud sync, dump, archive

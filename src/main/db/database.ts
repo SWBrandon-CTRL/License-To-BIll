@@ -9,6 +9,7 @@ import {
   type ComputedLineItem,
   extractInvoiceNumberSequence,
   formatInvoiceNumber,
+  formatLocalIsoDate,
   MONTH_SHORT_NAMES,
   normalizeTaxSetAsidePercent,
   resolveDraftInvoiceNumber,
@@ -1239,7 +1240,7 @@ export class LicenseToBillDatabase {
           `UPDATE invoices
            SET invoice_number = ?, agency_id = ?,
                agency_name_snapshot = ?, agency_address_snapshot = ?, agency_email_snapshot = ?,
-               billing_year = ?, billing_month = ?, issue_date = ?, payment_terms = ?, notes = ?,
+               billing_year = ?, billing_month = ?, payment_terms = ?, notes = ?,
                include_practitioner_signature = ?,
                tax_enabled = ?, tax_label = ?, tax_rate_percent = ?, tax_number = ?,
                total_hours = ?, gross_billed_cents = ?, net_earnings_cents = ?,
@@ -1254,7 +1255,6 @@ export class LicenseToBillDatabase {
             agency.email,
             input.billingYear,
             input.billingMonth,
-            input.issueDate,
             input.paymentTerms.trim(),
             input.notes.trim(),
             input.includePractitionerSignature ? 1 : 0,
@@ -1303,7 +1303,7 @@ export class LicenseToBillDatabase {
             agency.email,
             input.billingYear,
             input.billingMonth,
-            input.issueDate,
+            input.issueDate.trim() || formatLocalIsoDate(),
             input.paymentTerms.trim(),
             input.notes.trim(),
             input.includePractitionerSignature ? 1 : 0,
@@ -1399,18 +1399,47 @@ export class LicenseToBillDatabase {
     return this.getInvoice(invoiceId)!;
   }
 
-  recordExportedPdfPath(invoiceId: number, filePath: string): Invoice {
+  recordInvoicePdfExport(
+    invoiceId: number,
+    filePath: string,
+    exportDate?: string,
+  ): { invoice: Invoice; issueDateChanged: boolean } {
+    const existing = this.getInvoice(invoiceId);
+    if (!existing) {
+      throw new Error('Invoice not found.');
+    }
     const trimmed = filePath.trim();
     if (!isAllowedExportedPdfPathAnyOs(trimmed)) {
       throw new Error('Exported PDF path must be a valid local .pdf file path.');
     }
-    this.run('UPDATE invoices SET last_exported_path = ?, updated_at = ? WHERE id = ?', [
-      trimmed,
-      nowIso(),
-      invoiceId,
-    ]);
+    const normalizedExportDate =
+      exportDate && /^\d{4}-\d{2}-\d{2}$/.test(exportDate.trim()) ? exportDate.trim() : null;
+    const shouldUpdateIssueDate =
+      existing.status === 'Draft' &&
+      normalizedExportDate !== null &&
+      normalizedExportDate !== existing.issueDate;
+
+    if (shouldUpdateIssueDate) {
+      this.run(
+        'UPDATE invoices SET last_exported_path = ?, issue_date = ?, updated_at = ? WHERE id = ?',
+        [trimmed, normalizedExportDate, nowIso(), invoiceId],
+      );
+    } else {
+      this.run('UPDATE invoices SET last_exported_path = ?, updated_at = ? WHERE id = ?', [
+        trimmed,
+        nowIso(),
+        invoiceId,
+      ]);
+    }
     this.persist();
-    return this.getInvoice(invoiceId)!;
+    return {
+      invoice: this.getInvoice(invoiceId)!,
+      issueDateChanged: shouldUpdateIssueDate,
+    };
+  }
+
+  recordExportedPdfPath(invoiceId: number, filePath: string): Invoice {
+    return this.recordInvoicePdfExport(invoiceId, filePath).invoice;
   }
 
   deleteDraftInvoice(invoiceId: number): void {

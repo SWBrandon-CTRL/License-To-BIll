@@ -67,8 +67,8 @@ async function createV200SqlJsInstance() {
   });
 }
 
-describe('Release v2.3.0 metadata & zero-native-addon invariants', () => {
-  it('bumps package.json, package-lock.json, and renderer sidebar version fallback to 2.3.0 with zero native addons', () => {
+describe('Release v2.3.1 metadata & zero-native-addon invariants', () => {
+  it('bumps package.json, package-lock.json, and renderer sidebar version fallback to 2.3.1 with zero native addons', () => {
     const pkg = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'),
     ) as {
@@ -85,17 +85,17 @@ describe('Release v2.3.0 metadata & zero-native-addon invariants', () => {
       packages?: Record<string, { version?: string }>;
     };
 
-    expect(pkg.version).toBe('2.3.0');
-    expect(lock.version).toBe('2.3.0');
-    expect(lock.packages?.['']?.version).toBe('2.3.0');
+    expect(pkg.version).toBe('2.3.1');
+    expect(lock.version).toBe('2.3.1');
+    expect(lock.packages?.['']?.version).toBe('2.3.1');
 
-    // Verify expected release installer filenames resolve to 2.3.0
+    // Verify expected release installer filenames resolve to 2.3.1
     const winArtifact = (pkg.build?.win?.artifactName ?? '')
       .replace('${version}', pkg.version)
       .replace('${ext}', 'exe');
-    expect(winArtifact).toBe('License-to-Bill-Setup-2.3.0.exe');
-    expect(`${pkg.name}_${pkg.version}_amd64.deb`).toBe('license-to-bill_2.3.0_amd64.deb');
-    expect(`${pkg.name}_${pkg.version}_arm64.deb`).toBe('license-to-bill_2.3.0_arm64.deb');
+    expect(winArtifact).toBe('License-to-Bill-Setup-2.3.1.exe');
+    expect(`${pkg.name}_${pkg.version}_amd64.deb`).toBe('license-to-bill_2.3.1_amd64.deb');
+    expect(`${pkg.name}_${pkg.version}_arm64.deb`).toBe('license-to-bill_2.3.1_arm64.deb');
 
     // Verify zero native addons in runtime dependencies
     const runtimeDeps = [

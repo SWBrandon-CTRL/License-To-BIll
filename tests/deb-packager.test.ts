@@ -180,7 +180,7 @@ describe('Pure-Node Debian (.deb) packager', () => {
     }
   });
 
-  it('uses v2.3.0 release version, neutral License to Bill packaging metadata, and Windows afterPack configuration', () => {
+  it('uses v2.3.1 release version, neutral License to Bill packaging metadata, and Windows afterPack configuration', () => {
     const repoRoot = path.resolve(import.meta.dirname, '..');
     const pkgRaw = fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8');
     const pkg = JSON.parse(pkgRaw) as {
@@ -200,10 +200,10 @@ describe('Pure-Node Debian (.deb) packager', () => {
       packages: { '': { version: string } };
     };
 
-    // Release v2.3.0 version alignment across manifest and lockfile
-    expect(pkg.version).toBe('2.3.0');
-    expect(lock.version).toBe('2.3.0');
-    expect(lock.packages[''].version).toBe('2.3.0');
+    // Release v2.3.1 version alignment across manifest and lockfile
+    expect(pkg.version).toBe('2.3.1');
+    expect(lock.version).toBe('2.3.1');
+    expect(lock.packages[''].version).toBe('2.3.1');
     // Preserve userData directory name for seamless upgrades
     expect(pkg.name).toBe('license-to-bill');
     // Neutral branding & generic OS appId (no personal email or personal identifiers)

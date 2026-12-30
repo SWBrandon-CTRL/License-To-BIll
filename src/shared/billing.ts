@@ -2,6 +2,7 @@ import type {
   Agency,
   InvoiceLineItemInput,
   InvoiceSignatorySnapshot,
+  InvoiceStatus,
 } from './types';
 
 export const MONTH_NAMES = [
@@ -93,6 +94,20 @@ export function formatSplit(percent: number): string {
 export function formatBillingPeriod(year: number, month: number): string {
   const monthName = MONTH_NAMES[month - 1] ?? 'Unknown';
   return `${monthName} ${year}`;
+}
+
+export function formatLocalIsoDate(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function resolveEffectivePdfIssueDate(
+  invoice: { status: InvoiceStatus; issueDate: string },
+  now: Date = new Date(),
+): string {
+  return invoice.status === 'Draft' ? formatLocalIsoDate(now) : invoice.issueDate;
 }
 
 export function formatInvoiceNumber(year: number, month: number, sequence: number): string {
