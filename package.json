@@ -15,9 +15,9 @@
     "build:main": "tsc -p tsconfig.main.json",
     "build:icons": "node scripts/generate-icons.mjs",
     "build": "npm run build:icons && npm run build:main && npm run build:renderer",
-    "package:win": "npm run build && electron-builder --win",
-    "package:linux": "npm run build && electron-builder --linux dir --x64 --arm64 && node scripts/build-deb.mjs",
-    "package:all": "npm run build && electron-builder --win && electron-builder --linux dir --x64 --arm64 && node scripts/build-deb.mjs",
+    "package:win": "npm run build && electron-builder --win --publish never",
+    "package:linux": "npm run build && electron-builder --linux dir --x64 --arm64 --publish never && node scripts/build-deb.mjs",
+    "package:all": "npm run build && electron-builder --win --publish never && electron-builder --linux dir --x64 --arm64 --publish never && node scripts/build-deb.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
